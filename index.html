@@ -30,7 +30,7 @@
     .spotlight::after { content: '👑'; position: absolute; top: -45px; left: 50%; transform: translateX(-50%); font-size: 1.5rem; }
   </style>
 </head>
-<body class="min-h-screen bg-white text-black selection:bg-yellow-400 selection:text-black">
+<body class="min-h-screen bg-yellow-400 text-black selection:bg-yellow-600 selection:text-white">
   <!-- LANDING PAGE -->
   <main id="route-landing" class="route route-hidden min-h-screen flex flex-col">
     <!-- Social Media Links (Top Left) -->
@@ -49,9 +49,9 @@
     <!-- Main Content -->
     <div class="flex-1 flex flex-col items-center justify-center px-4">
       <!-- Title -->
-      <h1 class="funny-font text-6xl md:text-8xl lg:text-9xl text-yellow-400 text-center mb-12 drop-shadow-lg">
-        SEXY MINIONS
-      </h1>
+      <div class="text-center mb-12">
+        <img src="images/title.png" alt="Sexy Minions" class="mx-auto max-w-full h-auto max-h-64 md:max-h-80 lg:max-h-96 drop-shadow-lg">
+      </div>
 
       <!-- Main Buttons -->
       <div class="flex flex-col sm:flex-row gap-6">
@@ -66,7 +66,7 @@
   </main>
 
   <!-- DRAWING PAGE -->
-  <main id="route-draw" class="route route-hidden min-h-screen bg-white">
+  <main id="route-draw" class="route route-hidden min-h-screen bg-yellow-400">
     <div class="container mx-auto px-4 py-8">
       <!-- Back Button -->
       <button id="backToHomeBtn" class="btn btn-secondary mb-6" onclick="showRoute('landing')">
@@ -116,7 +116,7 @@
   </main>
 
   <!-- LEADERBOARD PAGE -->
-  <main id="route-leaderboard" class="route route-hidden min-h-screen bg-white">
+  <main id="route-leaderboard" class="route route-hidden min-h-screen bg-yellow-400">
     <div class="container mx-auto px-4 py-8">
       <!-- Back Button -->
       <button id="backToHomeFromLeaderboard" class="btn btn-secondary mb-6" onclick="showRoute('landing')">
@@ -207,12 +207,33 @@
 
     // Global function for submitting drawing
     async function submitDrawingGlobal() {
-      // This will be called from the module scope
-      if (window.submitDrawingToFirebase) {
-        await window.submitDrawingToFirebase();
-        document.getElementById('artistModal').classList.add('hidden');
-      } else {
-        console.error('submitDrawingToFirebase not available');
+      const confirmBtn = document.getElementById('confirmSubmit');
+      const canvas = document.getElementById('drawingCanvas');
+      const artistInput = document.getElementById('artistName');
+      const modal = document.getElementById('artistModal');
+      
+      if (!canvas) {
+        console.error('Canvas not found');
+        return;
+      }
+      
+      try {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Submitting...';
+        
+        // Call the Firebase function if available
+        if (window.submitDrawingToFirebase) {
+          await window.submitDrawingToFirebase();
+        } else {
+          console.error('submitDrawingToFirebase not available');
+        }
+        
+        modal.classList.add('hidden');
+      } catch (error) {
+        console.error('Submission error:', error);
+      } finally {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Submit';
       }
     }
 
@@ -479,20 +500,33 @@
 
     // ======== Drawing Submission ========
     async function submitDrawingToFirebase() {
+      // Get DOM elements directly
+      const canvas = document.getElementById('drawingCanvas');
+      const artistInput = document.getElementById('artistName');
+      
+      if (!canvas || !artistInput) {
+        console.error('Required elements not found');
+        return;
+      }
+      
       if (!uid) {
         try { await authReady; } catch(e) {}
-        if (!uid) { showToast('Please try again'); return; }
+        if (!uid) { 
+          window.showToast && window.showToast('Please wait for authentication...');
+          return; 
+        }
       }
       
       try {
-        confirmSubmit.disabled = true;
-        confirmSubmit.textContent = 'Submitting...';
-        
         // Convert canvas to blob
-        const blob = await new Promise(resolve => drawingCanvas.toBlob(resolve, 'image/jpeg', 0.8));
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+        
+        if (!blob) {
+          throw new Error('Failed to create image from canvas');
+        }
         
         // Upload to storage
-        const artistNameValue = artistName.value.trim() || 'Anonymous';
+        const artistNameValue = artistInput.value.trim() || 'Anonymous';
         const timestamp = Date.now();
         const path = `minions/${timestamp}-${artistNameValue.toLowerCase().replace(/[^a-z0-9]+/g,'-')}.jpg`;
         const storageRef = sRef(storage, path);
@@ -510,24 +544,29 @@
           createdAt: serverTimestamp()
         });
         
-        showToast('Minion submitted successfully!');
+        // Show success message
+        if (window.showToast) {
+          window.showToast('Minion submitted successfully!');
+        }
         
         // Clear canvas and reset form
-        ctx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = 'white';
-        ctx.fillRect(0, 0, drawingCanvas.width, drawingCanvas.height);
-        artistName.value = 'Anonymous';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        artistInput.value = 'Anonymous';
         
         // Go to leaderboard
-        showRoute('leaderboard');
+        if (window.showRoute) {
+          window.showRoute('leaderboard');
+        }
         loadLeaderboard();
         
       } catch(e) {
-          console.error(e);
-        showToast('Submission failed. Please try again.');
-      } finally {
-        confirmSubmit.disabled = false;
-        confirmSubmit.textContent = 'Submit';
+        console.error('Submission error:', e);
+        if (window.showToast) {
+          window.showToast('Submission failed. Please try again.');
+        }
       }
     }
 
@@ -656,6 +695,7 @@
 
     // Make functions globally available
     window.submitDrawingToFirebase = submitDrawingToFirebase;
+    window.showRoute = showRoute;
     
     // Create a clear canvas function
     window.clearCanvasFunction = function() {
@@ -665,6 +705,16 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = 'white';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+    };
+    
+    // Make showToast globally available
+    window.showToast = function(txt) {
+      const toast = document.getElementById('toast');
+      if (toast) {
+        toast.textContent = txt;
+        toast.classList.remove('hidden');
+        setTimeout(() => toast.classList.add('hidden'), 2000);
       }
     };
   </script>
